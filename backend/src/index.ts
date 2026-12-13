@@ -1,6 +1,8 @@
 import express from 'express';
 import cors from 'cors';
 import { DbConfig, runQuery } from './db';
+import { getObjectDDL } from './ddl';
+
 
 const app = express();
 app.use(cors());
@@ -17,6 +19,21 @@ app.post('/api/connections', async (req, res) => {
     res.json({ id, alias: cfg.alias, status: 'connected' });
   } catch (err: any) {
     res.status(401).json({ error: err.message });
+  }
+});
+
+
+// Obtener el DDL de cualquier objeto
+app.get('/api/connections/:id/ddl/:type/:schema/:name', async (req, res) => {
+  const cfg = getConnectionById(req.params.id);
+  if (!cfg) return res.status(404).json({ error: 'Conexión no encontrada' });
+
+  const { type, schema, name } = req.params;
+  try {
+    const ddl = await getObjectDDL(cfg, type, schema, name);
+    res.json({ ddl });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
   }
 });
 
