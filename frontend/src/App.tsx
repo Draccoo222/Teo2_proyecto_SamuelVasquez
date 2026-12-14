@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import './App.css';
+import { CreateModals } from './CreateModals';
 
-const API = 'http://localhost:3001/api';
+const API = `http://${window.location.hostname}:3001/api`;
 
 interface Connection {
   id: string;
@@ -13,16 +14,16 @@ interface Connection {
 }
 
 const OBJECT_TYPES = [
-  { key: 'tables', label: 'Tablas' },
-  { key: 'views', label: 'Vistas' },
-  { key: 'packages', label: 'Paquetes' },
-  { key: 'procedures', label: 'Procedimientos' },
-  { key: 'functions', label: 'Funciones' },
-  { key: 'sequences', label: 'Secuencias' },
-  { key: 'triggers', label: 'Triggers' },
-  { key: 'indexes', label: 'Índices' },
-  { key: 'tablespaces', label: 'Tablespaces' },
-  { key: 'users', label: 'Usuarios' },
+  { key: 'tables', label: '▦ Tablas' },
+  { key: 'views', label: '◫ Vistas' },
+  { key: 'procedures', label: '⚙ Procesos' },
+  { key: 'functions', label: 'ƒ Funciones' },
+  { key: 'triggers', label: '⚡ Triggers' },
+  { key: 'sequences', label: '# Secuencias' },
+  { key: 'indexes', label: '⌕ Índices' },
+  { key: 'packages', label: '◰ Paquetes' },
+  { key: 'tablespaces', label: '⛁ Tablespaces' },
+  { key: 'users', label: '♟ Usuarios' },
 ];
 
 export default function App() {
@@ -30,7 +31,6 @@ export default function App() {
   const [activeId, setActiveId] = useState<string>('');
   const [showForm, setShowForm] = useState(false);
 
-  // Formulario de nueva conexión
   const [form, setForm] = useState({
     alias: '',
     hostname: '161.97.92.188',
@@ -40,18 +40,20 @@ export default function App() {
     pwd: '',
   });
 
-  // Explorador de objetos
   const [objType, setObjType] = useState('tables');
   const [objects, setObjects] = useState<any[]>([]);
   const [loadingObjs, setLoadingObjs] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
 
-  // Editor SQL
-  const [sql, setSql] = useState('SELECT CURRENT TIMESTAMP FROM SYSIBM.SYSDUMMY1');
+  const [sql, setSql] = useState('SELECT CURRENT TIMESTAMP AS FECHA_HORA FROM SYSIBM.SYSDUMMY1');
+  const [delimiter, setDelimiter] = useState(';');
+  const [modalMode, setModalMode] = useState<'table' | 'view' | null>(null);
   const [rows, setRows] = useState<any[]>([]);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
-  // Cargar conexiones guardadas al iniciar
+  const activeConn = connections.find((c) => c.id === activeId);
+
   const fetchConnections = async () => {
     const res = await fetch(`${API}/connections`);
     const data = await res.json();
@@ -63,7 +65,6 @@ export default function App() {
     fetchConnections();
   }, []);
 
-  // Cargar objetos de SYSCAT cuando cambia la conexión o el tipo de objeto
   useEffect(() => {
     if (!activeId) return;
     setLoadingObjs(true);
@@ -76,9 +77,8 @@ export default function App() {
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoadingObjs(false));
-  }, [activeId, objType]);
+  }, [activeId, objType, refreshKey]);
 
-  // Guardar nueva conexión
   const handleConnect = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -101,7 +101,6 @@ export default function App() {
     setActiveId(data.id);
   };
 
-  // Eliminar la conexión seleccionada
   const handleDeleteConn = async () => {
     if (!activeId) return;
     await fetch(`${API}/connections/${activeId}`, { method: 'DELETE' });
@@ -111,7 +110,6 @@ export default function App() {
     await fetchConnections();
   };
 
-  // Pedir el DDL al backend y cargarlo en el editor SQL
   const handleLoadDDL = async (schema: string, name: string) => {
     if (!activeId || !schema) return;
     setError('');
@@ -127,15 +125,15 @@ export default function App() {
     setMessage(`DDL cargado: ${schema}.${name}`);
   };
 
-  // Ejecutar SQL libre
-  const handleRunSql = async () => {
+  const handleRunSql = async (customSql?: string) => {
     if (!activeId) return setError('Selecciona una conexión primero');
+    const queryToRun = typeof customSql === 'string' ? customSql : sql;
     setError('');
     setMessage('Ejecutando...');
     const res = await fetch(`${API}/connections/${activeId}/query`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sql }),
+      body: JSON.stringify({ sql: queryToRun, delimiter }),
     });
     const data = await res.json();
     if (!res.ok) {
@@ -145,7 +143,8 @@ export default function App() {
       return;
     }
     setRows(data.rows || []);
-    setMessage(`Consulta ejecutada (${(data.rows || []).length} filas)`);
+    setMessage(`Listo (${data.executed} sentencia(s), ${(data.rows || []).length} filas)`);
+    setRefreshKey((k) => k + 1); // Refresca el árbol automáticamente
   };
 
   const columns = rows.length > 0 ? Object.keys(rows[0]) : [];
@@ -154,43 +153,57 @@ export default function App() {
     <div className="layout">
       {/* Barra superior */}
       <header className="topbar">
-        <strong>DB2 Manager</strong>
+        <div className="brand">
+          <span className="brand-badge">DB2</span>
+          <span>IBM DB2 Manager</span>
+        </div>
         <div className="conn-bar">
           <select value={activeId} onChange={(e) => setActiveId(e.target.value)}>
-            <option value="">-- Seleccionar conexión --</option>
+            <option value="">-- Seleccionar servidor --</option>
             {connections.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.alias} ({c.database}@{c.hostname})
               </option>
             ))}
           </select>
-          <button onClick={() => setShowForm(!showForm)}>
+          <button className="btn-primary" onClick={() => setShowForm(!showForm)}>
             {showForm ? 'Cerrar' : '+ Nueva Conexión'}
           </button>
           {activeId && (
-            <button onClick={handleDeleteConn} style={{ background: '#da3633' }}>
+            <button className="btn-danger" onClick={handleDeleteConn}>
               Eliminar
             </button>
           )}
         </div>
       </header>
 
-      {/* Formulario visual de conexión */}
+      {/* Formulario desplegable */}
       {showForm && (
         <form className="conn-form" onSubmit={handleConnect}>
           <input placeholder="Alias (ej. DB2 Contabo)" value={form.alias} onChange={(e) => setForm({ ...form, alias: e.target.value })} required />
           <input placeholder="Host / IP" value={form.hostname} onChange={(e) => setForm({ ...form, hostname: e.target.value })} required />
-          <input placeholder="Puerto" value={form.port} onChange={(e) => setForm({ ...form, port: e.target.value })} required />
-          <input placeholder="Base de datos" value={form.database} onChange={(e) => setForm({ ...form, database: e.target.value })} required />
-          <input placeholder="Usuario" value={form.uid} onChange={(e) => setForm({ ...form, uid: e.target.value })} required />
+          <input placeholder="Puerto" value={form.port} onChange={(e) => setForm({ ...form, port: e.target.value })} required style={{ width: 80 }} />
+          <input placeholder="Base de datos" value={form.database} onChange={(e) => setForm({ ...form, database: e.target.value })} required style={{ width: 120 }} />
+          <input placeholder="Usuario" value={form.uid} onChange={(e) => setForm({ ...form, uid: e.target.value })} required style={{ width: 120 }} />
           <input type="password" placeholder="Contraseña" value={form.pwd} onChange={(e) => setForm({ ...form, pwd: e.target.value })} required />
-          <button type="submit">Conectar y Guardar</button>
+          <button type="submit" className="btn-run">Conectar y Guardar</button>
         </form>
       )}
 
       <div className="workspace">
-        {/* Sidebar izquierdo: 10 objetos de SYSCAT */}
+        {/* Sidebar: Explorador de Objetos */}
         <aside className="sidebar">
+          <div className="panel-header">
+            <span>Explorador (SYSCAT)</span>
+            <button
+              title="Refrescar lista"
+              style={{ padding: '1px 6px', fontSize: 11 }}
+              onClick={() => setRefreshKey((k) => k + 1)}
+            >
+              ↻
+            </button>
+          </div>
+
           <div className="tabs">
             {OBJECT_TYPES.map((t) => (
               <button
@@ -202,9 +215,10 @@ export default function App() {
               </button>
             ))}
           </div>
+
           <div className="obj-list">
             {loadingObjs ? (
-              <p className="muted">Cargando...</p>
+              <p className="muted">Cargando objetos...</p>
             ) : objects.length === 0 ? (
               <p className="muted">Sin registros</p>
             ) : (
@@ -213,13 +227,10 @@ export default function App() {
                 const soportaDDL = ['tables', 'views', 'procedures', 'functions', 'sequences', 'triggers', 'indexes'].includes(objType);
 
                 return (
-                  <div
-                    key={idx}
-                    className="obj-item"
-                    style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}
-                  >
+                  <div key={idx} className="obj-item">
                     <span
-                      style={{ flex: 1 }}
+                      className="obj-name"
+                      title={fullName}
                       onClick={() => {
                         if (objType === 'tables' || objType === 'views') {
                           setSql(`SELECT * FROM ${fullName} FETCH FIRST 20 ROWS ONLY`);
@@ -228,12 +239,8 @@ export default function App() {
                     >
                       {fullName}
                     </span>
-
                     {soportaDDL && obj.SCHEMA && (
-                      <button
-                        style={{ padding: '2px 6px', fontSize: '11px', background: '#1f6feb' }}
-                        onClick={() => handleLoadDDL(obj.SCHEMA, obj.NAME)}
-                      >
+                      <button className="btn-ddl" onClick={() => handleLoadDDL(obj.SCHEMA, obj.NAME)}>
                         DDL
                       </button>
                     )}
@@ -244,39 +251,81 @@ export default function App() {
           </div>
         </aside>
 
-        {/* Panel central: Editor SQL + Resultados */}
+        {/* Panel central: Query Tool + Data Output */}
         <main className="main">
-          <div className="editor-box">
-            <textarea value={sql} onChange={(e) => setSql(e.target.value)} rows={6} />
-            <div className="editor-actions">
-              <button onClick={handleRunSql}>▶ Ejecutar SQL</button>
+          <div className="toolbar">
+            <button className="btn-run" onClick={() => handleRunSql()}>▶ Ejecutar</button>
+            <select value={delimiter} onChange={(e) => setDelimiter(e.target.value)} title="Delimitador de script">
+              <option value=";">Delimitador: ;</option>
+              <option value="@">Delimitador: @</option>
+            </select>
+            <div className="toolbar-sep" />
+            <button className="btn-primary" onClick={() => setModalMode('table')}>+ Tabla</button>
+            <button className="btn-primary" onClick={() => setModalMode('view')}>+ Vista</button>
+            <button onClick={() => setSql('')}>Limpiar</button>
+
+            <div className="status-msg">
               {message && <span className="ok">{message}</span>}
               {error && <span className="err">{error}</span>}
             </div>
           </div>
 
-          <div className="results-box">
-            {columns.length > 0 ? (
-              <table>
-                <thead>
-                  <tr>
-                    {columns.map((col) => <th key={col}>{col}</th>)}
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((r, i) => (
-                    <tr key={i}>
-                      {columns.map((col) => <td key={col}>{String(r[col] ?? 'NULL')}</td>)}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            ) : (
-              <p className="muted">Ejecuta una consulta SELECT para ver resultados aquí.</p>
-            )}
+          <div className="editor-box">
+            <textarea
+              value={sql}
+              onChange={(e) => setSql(e.target.value)}
+              placeholder="Escribe tus sentencias SQL aquí..."
+              spellCheck={false}
+            />
           </div>
+
+          <section className="results-section">
+            <div className="panel-header">
+              <span>Data Output</span>
+              <span>{rows.length} filas</span>
+            </div>
+            <div className="results-box">
+              {columns.length > 0 ? (
+                <table>
+                  <thead>
+                    <tr>
+                      {columns.map((col) => <th key={col}>{col}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((r, i) => (
+                      <tr key={i}>
+                        {columns.map((col) => <td key={col}>{String(r[col] ?? 'NULL')}</td>)}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <p className="muted">Ejecuta una consulta SELECT para ver los resultados aquí.</p>
+              )}
+            </div>
+          </section>
         </main>
       </div>
+
+      {/* Barra de estado inferior */}
+      <footer className="statusbar">
+        <span>
+          {activeConn
+            ? `● Conectado: ${activeConn.uid}@${activeConn.hostname}:${activeConn.port} / ${activeConn.database}`
+            : '○ Sin conexión activa'}
+        </span>
+        <span>IBM DB2 SYSCAT Manager</span>
+      </footer>
+
+      <CreateModals
+        mode={modalMode}
+        onClose={() => setModalMode(null)}
+        onExecute={async (generatedSql) => {
+          setSql(generatedSql);
+          await handleRunSql(generatedSql);
+        }}
+      />
     </div>
   );
 }

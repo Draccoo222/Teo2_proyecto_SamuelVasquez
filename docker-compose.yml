@@ -1,0 +1,16 @@
+services:
+  backend:
+    build: ./backend
+    container_name: db2-manager-backend
+    ports:
+      - "3001:3001"
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    container_name: db2-manager-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
