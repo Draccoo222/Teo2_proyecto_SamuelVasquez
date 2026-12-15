@@ -123,6 +123,14 @@ export default function App() {
     }
     setSql(data.ddl);
     setMessage(`DDL cargado: ${schema}.${name}`);
+    const usaArroba = objType === 'procedures' || objType === 'triggers';
+    if (usaArroba) setDelimiter('@');
+    setSql(data.ddl);
+    setMessage(
+      usaArroba
+        ? `DDL cargado (${name}) — Delimitador cambiado a @ automáticamente`
+        : `DDL cargado: ${name}`
+    );
   };
 
   const handleRunSql = async (customSql?: string) => {
@@ -224,8 +232,8 @@ export default function App() {
             ) : (
               objects.map((obj, idx) => {
                 const fullName = obj.SCHEMA ? `${obj.SCHEMA}.${obj.NAME}` : obj.NAME;
-                const soportaDDL = ['tables', 'views', 'procedures', 'functions', 'sequences', 'triggers', 'indexes'].includes(objType);
-
+                const soportaDDL = ['tables', 'views', 'procedures', 'functions', 'sequences', 'triggers', 'indexes', 'tablespaces', 'users'].includes(objType);
+                
                 return (
                   <div key={idx} className="obj-item">
                     <span
@@ -239,10 +247,10 @@ export default function App() {
                     >
                       {fullName}
                     </span>
-                    {soportaDDL && obj.SCHEMA && (
-                      <button className="btn-ddl" onClick={() => handleLoadDDL(obj.SCHEMA, obj.NAME)}>
-                        DDL
-                      </button>
+                   {soportaDDL && (
+                     <button className="btn-ddl" onClick={() => handleLoadDDL(obj.SCHEMA || '_', obj.NAME)}>
+                      DDL
+                     </button>
                     )}
                   </div>
                 );
